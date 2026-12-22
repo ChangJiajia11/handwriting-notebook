@@ -28,17 +28,17 @@
 
   /* ===== 收纳式工具栏：默认只显示悬浮按钮，点击展开面板 ===== */
   #fab {
-    position:absolute; z-index:12; top:calc(env(safe-area-inset-top, 0px) + 10px);
-    right:calc(env(safe-area-inset-right, 0px) + 12px);
+    position:absolute; z-index:12; top:10px; right:12px; /* 初始右上角，JS 接管 left/top 后可自由拖动 */
     width:58px; height:58px; border-radius:50%; border:1px solid rgba(0,0,0,.1);
     background:rgba(255,255,255,.95); box-shadow:0 4px 18px rgba(60,50,30,.25);
-    font-size:24px; cursor:pointer; touch-action:none;
+    font-size:24px; cursor:grab; touch-action:none;
     display:flex; align-items:center; justify-content:center;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
   }
   #fab:active { background:#e8eefc; }
+  #fab.dragging { cursor:grabbing; transform:scale(1.08); box-shadow:0 8px 26px rgba(60,50,30,.35); }
   #toolbar {
-    position:absolute; z-index:11; top:calc(env(safe-area-inset-top, 0px) + 76px);
-    right:calc(env(safe-area-inset-right, 0px) + 12px);
+    position:absolute; z-index:11; top:76px; right:12px; /* 展开时 JS 按悬浮钮位置锚定 */
     display:none; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-start;
     width:min(94vw, 600px); max-height:calc(100dvh - 100px); overflow-y:auto;
     padding:10px;
@@ -299,6 +299,7 @@ function resize() {
     c.width = Math.round(viewW * dpr);
     c.height = Math.round(viewH * dpr);
   });
+  if (typeof applyFabPos === 'function') { applyFabPos(); positionToolbar(); } // 横竖屏钳制悬浮钮
   redrawAll();
 }
 let resizeTimer = null;
@@ -622,12 +623,13 @@ document.addEventListener('touchmove', e => {
   if (!e.target.closest || !e.target.closest('#thumbGrid')) e.preventDefault();
 }, { passive: false });
 
-/* ---------- 工具栏收纳：默认收起，点悬浮按钮展开/收起 ---------- */
+/* ---------- 工具栏收纳：默认收起，点悬浮按钮展开/收起，悬浮按钮可自由拖动 ---------- */
 const TOOL_ICONS = { fountain:'🖋', ball:'🖊', pencil:'✏️', highlighter:'🖍', eraser:'🧽' };
 function wakeToolbar() {} // 旧淡出逻辑已移除，保留空函数兼容各调用点
 function setToolbarOpen(open) {
   $('toolbar').classList.toggle('open', open);
   $('fab').textContent = open ? '✕' : (TOOL_ICONS[tool] || '🖋');
+  if (open) positionToolbar();
 }
 function toolbarIsOpen() { return $('toolbar').classList.contains('open'); }
 /* 工具按钮统一用 pointerdown 响应（不等 click，iPad 上点选即时生效），
@@ -635,8 +637,94 @@ function toolbarIsOpen() { return $('toolbar').classList.contains('open'); }
 function bindTap(el, fn) {
   el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(e); });
 }
-bindTap($('fab'), () => setToolbarOpen(!toolbarIsOpen()));
 bindTap($('closeToolbarBtn'), () => setToolbarOpen(false));
+
+/* ---------- 悬浮按钮拖动：移动 <8px 算点击展开/收起，≥8px 算拖动 ---------- */
+const FAB_SIZE = 58, FAB_MARGIN = 8, FAB_DRAG_THRESHOLD = 8;
+const FAB_POS_KEY = 'handwriting-notebook-fab-pos';
+let fabPos = null; // {x, y} 左上角坐标（px）
+function clampFabPos() {
+  if (!fabPos) return;
+  fabPos.x = Math.min(Math.max(fabPos.x, FAB_MARGIN),
+                      Math.max(FAB_MARGIN, window.innerWidth - FAB_SIZE - FAB_MARGIN));
+  fabPos.y = Math.min(Math.max(fabPos.y, FAB_MARGIN),
+                      Math.max(FAB_MARGIN, window.innerHeight - FAB_SIZE - FAB_MARGIN));
+}
+function applyFabPos() {
+  if (!fabPos) return;
+  clampFabPos();
+  const fab = $('fab');
+  fab.style.left = fabPos.x + 'px';
+  fab.style.top = fabPos.y + 'px';
+  fab.style.right = 'auto';
+}
+function initFabPos() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FAB_POS_KEY) || 'null');
+    if (saved && isFinite(saved.x) && isFinite(saved.y)) fabPos = { x: saved.x, y: saved.y };
+  } catch (_) {}
+  if (!fabPos) fabPos = { x: window.innerWidth - FAB_SIZE - 12, y: 10 }; // 默认右上角
+  applyFabPos();
+}
+function saveFabPos() {
+  try { localStorage.setItem(FAB_POS_KEY, JSON.stringify(fabPos)); } catch (_) {}
+}
+/* 面板锚定悬浮钮：钮在上半屏向下展开、下半屏向上展开；
+   横向与钮对齐（左半屏左对齐、右半屏右对齐），整体钳制在视口内。 */
+function positionToolbar() {
+  const tb = $('toolbar');
+  if (!tb.classList.contains('open') || !fabPos) return;
+  const vw = window.innerWidth, vh = window.innerHeight, gap = 8;
+  const spaceBelow = vh - (fabPos.y + FAB_SIZE) - gap - FAB_MARGIN;
+  const spaceAbove = fabPos.y - gap - FAB_MARGIN;
+  const below = spaceBelow >= spaceAbove;
+  tb.style.maxHeight = Math.max(120, below ? spaceBelow : spaceAbove) + 'px';
+  const w = tb.offsetWidth, h = tb.offsetHeight;
+  let x = (fabPos.x + FAB_SIZE / 2 < vw / 2) ? fabPos.x : fabPos.x + FAB_SIZE - w;
+  x = Math.min(Math.max(x, FAB_MARGIN), Math.max(FAB_MARGIN, vw - w - FAB_MARGIN));
+  let y = below ? fabPos.y + FAB_SIZE + gap : fabPos.y - gap - h;
+  y = Math.min(Math.max(y, FAB_MARGIN), Math.max(FAB_MARGIN, vh - h - FAB_MARGIN));
+  tb.style.left = x + 'px';
+  tb.style.top = y + 'px';
+  tb.style.right = 'auto';
+}
+(function bindFabDrag() {
+  const fab = $('fab');
+  let drag = null; // {pointerId, startX, startY, origX, origY, moved}
+  fab.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); // 不让事件落到画布，避免落笔
+    if (drag) return;
+    if (!fabPos) initFabPos();
+    drag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+             origX: fabPos.x, origY: fabPos.y, moved: false };
+    try { fab.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  fab.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault(); e.stopPropagation();
+    const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < FAB_DRAG_THRESHOLD) return;
+    drag.moved = true;
+    fab.classList.add('dragging');
+    fabPos.x = drag.origX + dx;
+    fabPos.y = drag.origY + dy;
+    applyFabPos();               // 内含视口钳制
+    if (toolbarIsOpen()) positionToolbar(); // 面板跟随
+  });
+  function fabDragEnd(e, cancelled) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault(); e.stopPropagation();
+    const wasDrag = drag.moved;
+    drag = null;
+    fab.classList.remove('dragging');
+    if (wasDrag) saveFabPos();   // 拖动松手不触发展开，只存位置
+    else if (!cancelled) setToolbarOpen(!toolbarIsOpen());
+  }
+  fab.addEventListener('pointerup', e => fabDragEnd(e, false));
+  fab.addEventListener('pointercancel', e => fabDragEnd(e, true));
+  fab.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); });
+  fab.addEventListener('contextmenu', e => e.preventDefault());
+})();
 
 function buildColors() {
   const g = $('colorGroup');
@@ -851,6 +939,7 @@ window.addEventListener('pagehide', () => { flushSaves(); saveMeta(); });
 /* ---------- 初始化 ---------- */
 async function init() {
   buildColors();
+  initFabPos(); // 恢复悬浮按钮上次位置（无记录则右上角）
   resize();
   try {
     await openDB();

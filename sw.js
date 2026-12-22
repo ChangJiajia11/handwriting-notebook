@@ -1,6 +1,6 @@
 'use strict';
 /* 手写本 Service Worker：页面网络优先（保证更新即时到达），静态资源缓存优先，离线可用 */
-const CACHE = 'handwriting-notebook-v2';
+const CACHE = 'handwriting-notebook-v3';
 const ASSETS = [
   './',
   './index.html',
