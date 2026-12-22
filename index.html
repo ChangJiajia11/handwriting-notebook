@@ -26,23 +26,35 @@
   #inkCanvas { z-index:2; }
   #liveCanvas { z-index:3; cursor:crosshair; }
 
-  /* ===== 顶部悬浮工具条 ===== */
-  #toolbar {
-    position:absolute; z-index:10; top:calc(env(safe-area-inset-top, 0px) + 8px);
-    left:50%; transform:translateX(-50%);
-    display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center;
-    max-width:min(98vw, 1060px); padding:7px 10px;
-    background:rgba(255,255,255,.88); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-    border:1px solid rgba(0,0,0,.08); border-radius:16px;
-    box-shadow:0 4px 20px rgba(60,50,30,.16);
-    transition:opacity .4s;
+  /* ===== 收纳式工具栏：默认只显示悬浮按钮，点击展开面板 ===== */
+  #fab {
+    position:absolute; z-index:12; top:calc(env(safe-area-inset-top, 0px) + 10px);
+    right:calc(env(safe-area-inset-right, 0px) + 12px);
+    width:58px; height:58px; border-radius:50%; border:1px solid rgba(0,0,0,.1);
+    background:rgba(255,255,255,.95); box-shadow:0 4px 18px rgba(60,50,30,.25);
+    font-size:24px; cursor:pointer; touch-action:none;
+    display:flex; align-items:center; justify-content:center;
   }
-  #toolbar.faded { opacity:.28; }
+  #fab:active { background:#e8eefc; }
+  #toolbar {
+    position:absolute; z-index:11; top:calc(env(safe-area-inset-top, 0px) + 76px);
+    right:calc(env(safe-area-inset-right, 0px) + 12px);
+    display:none; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-start;
+    width:min(94vw, 600px); max-height:calc(100dvh - 100px); overflow-y:auto;
+    padding:10px;
+    background:rgba(255,255,255,.96);
+    border:1px solid rgba(0,0,0,.08); border-radius:16px;
+    box-shadow:0 6px 24px rgba(60,50,30,.22);
+    touch-action:pan-y;
+  }
+  #toolbar.open { display:flex; }
+  #closeToolbarBtn { margin-left:auto; background:#f0e9da; }
   .group { display:flex; align-items:center; gap:4px; }
   .sep { width:1px; height:24px; background:rgba(0,0,0,.12); margin:0 2px; }
   button.tool {
     border:none; background:transparent; border-radius:10px; cursor:pointer;
-    min-width:40px; height:38px; padding:0 7px; font-size:13px; color:#333;
+    min-width:50px; min-height:50px; padding:4px 7px; font-size:13px; color:#333;
+    touch-action:none; -webkit-user-select:none; user-select:none;
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;
     line-height:1.15;
   }
@@ -55,19 +67,19 @@
   button.tool.warn.active { background:#d0452f; }
   #eraserModeBtn { min-width:52px; }
   .swatch {
-    width:24px; height:24px; border-radius:50%; border:2px solid rgba(0,0,0,.15);
-    cursor:pointer; padding:0; flex:none;
+    width:34px; height:34px; border-radius:50%; border:2px solid rgba(0,0,0,.15);
+    cursor:pointer; padding:0; margin:5px 2px; flex:none; touch-action:none;
   }
   .swatch.active { border-color:#2f5fd0; box-shadow:0 0 0 2px #fff, 0 0 0 4px #2f5fd0; }
   #colorInputWrap {
-    position:relative; width:26px; height:26px; border-radius:50%; flex:none; cursor:pointer;
+    position:relative; width:38px; height:38px; border-radius:50%; flex:none; cursor:pointer; margin:3px 2px;
     background:conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
     border:2px solid rgba(0,0,0,.15);
   }
   #colorInput { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
   #sizeWrap { display:flex; align-items:center; gap:5px; padding:0 2px; }
   #sizeDot { background:#333; border-radius:50%; flex:none; width:6px; height:6px; }
-  #sizeSlider { width:86px; accent-color:#2f5fd0; }
+  #sizeSlider { width:120px; height:44px; accent-color:#2f5fd0; touch-action:pan-x; }
   #pageInfo { font-size:13px; color:#444; min-width:44px; text-align:center; font-variant-numeric:tabular-nums; }
 
   /* ===== 页列表抽屉 ===== */
@@ -115,8 +127,8 @@
   }
   #toast.show { opacity:1; transform:translate(-50%,0); pointer-events:auto; }
   #toast button {
-    border:none; background:transparent; color:#7db3ff; font-size:14px; font-weight:600;
-    cursor:pointer; padding:2px 4px;
+    border:none; background:transparent; color:#7db3ff; font-size:15px; font-weight:600;
+    cursor:pointer; padding:12px 10px; min-height:48px; touch-action:none;
   }
 </style>
 </head>
@@ -127,6 +139,7 @@
   <canvas id="liveCanvas" class="layer"></canvas>
 </div>
 
+<button id="fab" title="工具">🖋</button>
 <div id="toolbar">
   <div class="group" id="penGroup">
     <button class="tool penBtn" data-pen="fountain"><span class="ic">🖋</span><span class="lb">钢笔</span></button>
@@ -158,6 +171,7 @@
     <button class="tool" id="newPageBtn"><span class="ic">＋</span><span class="lb">新页</span></button>
     <button class="tool" id="pagesBtn"><span class="ic">☰</span><span class="lb">页列表</span></button>
   </div>
+  <button class="tool" id="closeToolbarBtn"><span class="ic">✕</span><span class="lb">收起</span></button>
 </div>
 
 <div id="drawerMask"></div>
@@ -211,9 +225,10 @@ const curPage = () => pages[curIdx];
 /* 撤销/重做：快照 {pageId, items}，上限 100 步（要求 ≥30） */
 const undoStack = [], redoStack = [];
 const MAX_UNDO = 100;
-const clone = o => JSON.parse(JSON.stringify(o));
+/* 快照只存数组引用：所有 items 变更都走写时复制（concat/filter/整体赋值），
+   旧数组永不原地修改，故无需深拷贝——这是清空/抬笔延迟的主因之一。 */
 function pushUndoSnapshot(pageId, items) {
-  undoStack.push({ pageId, items: clone(items) });
+  undoStack.push({ pageId, items });
   if (undoStack.length > MAX_UNDO) undoStack.shift();
   redoStack.length = 0;
   refreshUndoBtns();
@@ -223,7 +238,7 @@ function applySnapshot(fromStack, toStack) {
   const snap = fromStack.pop();
   const idx = pages.findIndex(p => p.id === snap.pageId);
   if (idx < 0) { refreshUndoBtns(); return; }
-  toStack.push({ pageId: snap.pageId, items: clone(pages[idx].items) });
+  toStack.push({ pageId: snap.pageId, items: pages[idx].items });
   pages[idx].items = snap.items;
   curIdx = idx;
   redrawAll(); updatePageInfo(); scheduleSave(pages[idx]); saveMeta();
@@ -267,7 +282,7 @@ function scheduleSave(page) {
 }
 function savePageNow(page) {
   page.updated = Date.now();
-  return idb('pages', 'readwrite', s => s.put(clone(page))).catch(() => {});
+  return idb('pages', 'readwrite', s => s.put(page)).catch(() => {}); // IDB put 自带结构化克隆
 }
 function flushSaves() { pages.forEach(p => { clearTimeout(saveTimers.get(p.id)); savePageNow(p); }); }
 function saveMeta() {
@@ -441,13 +456,13 @@ function isPalm(e) {
 }
 function startStroke(e) {
   const page = curPage(); if (!page) return;
-  const snapshot = clone(page.items);
+  const snapshot = page.items; // 引用即可，变更走写时复制
   if (tool === 'eraser') {
     active = { pointerId: e.pointerId, type: e.pointerType, snapshot, changed: false,
                kind: eraserMode === 'local' ? 'eraseLocal' : 'eraseWhole',
                item: { t: 'e', size: eraserSize / viewH, pts: [eventPoint(e).slice(0, 2)] } };
     if (active.kind === 'eraseLocal') {
-      page.items.push(active.item); active.changed = true;
+      page.items = page.items.concat(active.item); active.changed = true;
       drawErase(inkCtx, active.item, viewW, viewH);
     } else {
       eraseWholeAt(e.clientX, e.clientY);
@@ -527,17 +542,25 @@ function finishStroke(commit) {
     redrawAll();
     return;
   }
-  if (a.kind === 'stroke') page.items.push(a.item);
+  if (a.kind === 'stroke') {
+    page.items = page.items.concat(a.item);
+    // 只把这一笔画到墨迹层，不全页重绘（旧版每笔抬笔重画整页，页越满越卡）
+    inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawStroke(inkCtx, a.item, viewW, viewH);
+  }
+  // 局部擦/整笔擦在过程中已增量应用到墨迹层，同样无需重绘
   if (a.changed) {
     pushUndoSnapshot(page.id, a.snapshot);
     scheduleSave(page);
   }
-  redrawAll();
 }
 
 liveCanvas.addEventListener('pointerdown', e => {
   e.preventDefault();
-  wakeToolbar();
+  if (toolbarIsOpen()) {
+    setToolbarOpen(false);
+    if (e.pointerType === 'touch') return; // 手指点画布 = 收起工具栏，不产生笔画
+  }
   downPointers.set(e.pointerId, e.pointerType);
   try { liveCanvas.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === 'pen') {
@@ -599,14 +622,21 @@ document.addEventListener('touchmove', e => {
   if (!e.target.closest || !e.target.closest('#thumbGrid')) e.preventDefault();
 }, { passive: false });
 
-/* ---------- 工具条 ---------- */
-let fadeTimer = null;
-function wakeToolbar() {
-  $('toolbar').classList.remove('faded');
-  clearTimeout(fadeTimer);
-  fadeTimer = setTimeout(() => $('toolbar').classList.add('faded'), 6000);
+/* ---------- 工具栏收纳：默认收起，点悬浮按钮展开/收起 ---------- */
+const TOOL_ICONS = { fountain:'🖋', ball:'🖊', pencil:'✏️', highlighter:'🖍', eraser:'🧽' };
+function wakeToolbar() {} // 旧淡出逻辑已移除，保留空函数兼容各调用点
+function setToolbarOpen(open) {
+  $('toolbar').classList.toggle('open', open);
+  $('fab').textContent = open ? '✕' : (TOOL_ICONS[tool] || '🖋');
 }
-$('toolbar').addEventListener('pointerdown', wakeToolbar);
+function toolbarIsOpen() { return $('toolbar').classList.contains('open'); }
+/* 工具按钮统一用 pointerdown 响应（不等 click，iPad 上点选即时生效），
+   并 preventDefault 防止双击缩放/滚动手势吞掉点击。 */
+function bindTap(el, fn) {
+  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(e); });
+}
+bindTap($('fab'), () => setToolbarOpen(!toolbarIsOpen()));
+bindTap($('closeToolbarBtn'), () => setToolbarOpen(false));
 
 function buildColors() {
   const g = $('colorGroup');
@@ -615,7 +645,7 @@ function buildColors() {
     const b = document.createElement('button');
     b.className = 'swatch'; b.style.background = c; b.dataset.color = c;
     b.title = c;
-    b.addEventListener('click', () => setColor(c));
+    bindTap(b, () => setColor(c));
     g.appendChild(b);
   });
   const wrap = document.createElement('div');
@@ -642,6 +672,7 @@ function refreshToolUI() {
     s.classList.toggle('active', !!color && s.dataset.color.toLowerCase() === color.toLowerCase()));
   const ci = $('colorInput');
   if (ci && color) ci.value = color;
+  if (!toolbarIsOpen()) $('fab').textContent = TOOL_ICONS[tool] || '🖋';
 }
 function updateSizeDot() {
   const d = Math.max(3, Math.min(26, currentSize()));
@@ -655,9 +686,9 @@ function setColor(c) {
   refreshToolUI(); saveMeta(); wakeToolbar();
 }
 document.querySelectorAll('.penBtn').forEach(b =>
-  b.addEventListener('click', () => { tool = b.dataset.pen; refreshToolUI(); saveMeta(); wakeToolbar(); }));
-$('eraserBtn').addEventListener('click', () => { tool = 'eraser'; refreshToolUI(); saveMeta(); wakeToolbar(); });
-$('eraserModeBtn').addEventListener('click', () => {
+  bindTap(b, () => { tool = b.dataset.pen; refreshToolUI(); saveMeta(); }));
+bindTap($('eraserBtn'), () => { tool = 'eraser'; refreshToolUI(); saveMeta(); });
+bindTap($('eraserModeBtn'), () => {
   eraserMode = eraserMode === 'local' ? 'whole' : 'local';
   refreshToolUI(); saveMeta(); wakeToolbar();
 });
@@ -676,21 +707,25 @@ function showToast(text, withUndo) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 5000);
 }
-$('toastUndoBtn').addEventListener('click', () => {
+bindTap($('toastUndoBtn'), () => {
   $('toast').classList.remove('show');
   applySnapshot(undoStack, redoStack);
 });
-$('clearBtn').addEventListener('click', () => {
+bindTap($('clearBtn'), () => {
   const page = curPage(); if (!page || !page.items.length) return;
+  // 先即时清屏（只清墨迹/临时层，背景不动），快照存引用、保存走防抖异步
+  inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  inkCtx.clearRect(0, 0, viewW, viewH);
+  liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  liveCtx.clearRect(0, 0, viewW, viewH);
   pushUndoSnapshot(page.id, page.items);
   page.items = [];
-  redrawAll(); scheduleSave(page);
   showToast('已清空本页');
-  wakeToolbar();
+  setTimeout(() => scheduleSave(page), 0);
 });
-$('undoBtn').addEventListener('click', () => { applySnapshot(undoStack, redoStack); wakeToolbar(); });
-$('redoBtn').addEventListener('click', () => { applySnapshot(redoStack, undoStack); wakeToolbar(); });
-$('bgBtn').addEventListener('click', () => {
+bindTap($('undoBtn'), () => applySnapshot(undoStack, redoStack));
+bindTap($('redoBtn'), () => applySnapshot(redoStack, undoStack));
+bindTap($('bgBtn'), () => {
   const page = curPage(); if (!page) return;
   const order = ['lines', 'grid', 'blank'];
   page.bg = order[(order.indexOf(page.bg) + 1) % order.length];
@@ -736,9 +771,9 @@ function deletePage(idx) {
   if (curIdx >= pages.length) curIdx = pages.length - 1;
   redrawAll(); updatePageInfo(); saveMeta();
 }
-$('prevBtn').addEventListener('click', () => gotoPage(curIdx - 1));
-$('nextBtn').addEventListener('click', () => gotoPage(curIdx + 1));
-$('newPageBtn').addEventListener('click', addPage);
+bindTap($('prevBtn'), () => gotoPage(curIdx - 1));
+bindTap($('nextBtn'), () => gotoPage(curIdx + 1));
+bindTap($('newPageBtn'), addPage);
 
 /* ---------- 页列表抽屉 + 缩略图 ---------- */
 function renderThumbs() {
@@ -783,13 +818,13 @@ function closeDrawer() {
   $('drawer').classList.remove('open');
   $('drawerMask').style.display = 'none';
 }
-$('pagesBtn').addEventListener('click', openDrawer);
-$('drawerCloseBtn').addEventListener('click', closeDrawer);
+bindTap($('pagesBtn'), () => { setToolbarOpen(false); openDrawer(); });
+bindTap($('drawerCloseBtn'), closeDrawer);
 $('drawerMask').addEventListener('click', closeDrawer);
-$('drawerNewBtn').addEventListener('click', () => { addPage(); renderThumbs(); });
+bindTap($('drawerNewBtn'), () => { addPage(); renderThumbs(); });
 
 /* ---------- 导出本页 PNG ---------- */
-$('exportBtn').addEventListener('click', () => {
+bindTap($('exportBtn'), () => {
   const page = curPage(); if (!page) return;
   const W = 2048, H = Math.round(2048 * viewH / Math.max(viewW, 1));
   const out = document.createElement('canvas');
