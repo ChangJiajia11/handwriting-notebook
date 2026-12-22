@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="手写本">
+<meta name="theme-color" content="#f5f1e8">
+<title>手写本 · 背单词默写</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body {
+    width:100%; height:100%; overflow:hidden; position:fixed; inset:0;
+    font-family:-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:#e8e2d4; touch-action:none; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; overscroll-behavior:none;
+  }
+  #stage { position:absolute; inset:0; }
+  canvas.layer { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  #bgCanvas { z-index:1; }
+  #inkCanvas { z-index:2; }
+  #liveCanvas { z-index:3; cursor:crosshair; }
+
+  /* ===== 顶部悬浮工具条 ===== */
+  #toolbar {
+    position:absolute; z-index:10; top:calc(env(safe-area-inset-top, 0px) + 8px);
+    left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center;
+    max-width:min(98vw, 1060px); padding:7px 10px;
+    background:rgba(255,255,255,.88); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(0,0,0,.08); border-radius:16px;
+    box-shadow:0 4px 20px rgba(60,50,30,.16);
+    transition:opacity .4s;
+  }
+  #toolbar.faded { opacity:.28; }
+  .group { display:flex; align-items:center; gap:4px; }
+  .sep { width:1px; height:24px; background:rgba(0,0,0,.12); margin:0 2px; }
+  button.tool {
+    border:none; background:transparent; border-radius:10px; cursor:pointer;
+    min-width:40px; height:38px; padding:0 7px; font-size:13px; color:#333;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;
+    line-height:1.15;
+  }
+  button.tool .ic { font-size:17px; line-height:1; }
+  button.tool .lb { font-size:10px; color:#666; }
+  button.tool:active { background:rgba(0,0,0,.07); }
+  button.tool.active { background:#2f5fd0; color:#fff; }
+  button.tool.active .lb { color:#dbe6ff; }
+  button.tool:disabled { opacity:.32; }
+  button.tool.warn.active { background:#d0452f; }
+  #eraserModeBtn { min-width:52px; }
+  .swatch {
+    width:24px; height:24px; border-radius:50%; border:2px solid rgba(0,0,0,.15);
+    cursor:pointer; padding:0; flex:none;
+  }
+  .swatch.active { border-color:#2f5fd0; box-shadow:0 0 0 2px #fff, 0 0 0 4px #2f5fd0; }
+  #colorInputWrap {
+    position:relative; width:26px; height:26px; border-radius:50%; flex:none; cursor:pointer;
+    background:conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+    border:2px solid rgba(0,0,0,.15);
+  }
+  #colorInput { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
+  #sizeWrap { display:flex; align-items:center; gap:5px; padding:0 2px; }
+  #sizeDot { background:#333; border-radius:50%; flex:none; width:6px; height:6px; }
+  #sizeSlider { width:86px; accent-color:#2f5fd0; }
+  #pageInfo { font-size:13px; color:#444; min-width:44px; text-align:center; font-variant-numeric:tabular-nums; }
+
+  /* ===== 页列表抽屉 ===== */
+  #drawerMask { position:absolute; inset:0; z-index:20; background:rgba(40,35,25,.35); display:none; }
+  #drawer {
+    position:absolute; z-index:21; top:0; right:0; height:100%; width:min(340px, 86vw);
+    background:#faf7f0; box-shadow:-6px 0 24px rgba(0,0,0,.2);
+    transform:translateX(105%); transition:transform .28s ease;
+    display:flex; flex-direction:column; padding:calc(env(safe-area-inset-top,0px) + 14px) 14px 14px;
+  }
+  #drawer.open { transform:translateX(0); }
+  #drawer h2 { font-size:16px; color:#333; margin-bottom:10px; }
+  #thumbGrid {
+    flex:1; overflow-y:auto; display:grid; grid-template-columns:1fr 1fr; gap:12px;
+    align-content:start; padding-bottom:10px; -webkit-overflow-scrolling:touch;
+  }
+  .thumb {
+    position:relative; background:#fff; border:2px solid rgba(0,0,0,.1); border-radius:10px;
+    overflow:hidden; cursor:pointer;
+  }
+  .thumb.current { border-color:#2f5fd0; }
+  .thumb canvas { width:100%; display:block; }
+  .thumb .tlabel {
+    position:absolute; left:6px; bottom:4px; font-size:11px; color:#666;
+    background:rgba(255,255,255,.8); padding:1px 6px; border-radius:8px;
+  }
+  .thumb .tdel {
+    position:absolute; top:4px; right:4px; width:26px; height:26px; border:none; cursor:pointer;
+    border-radius:50%; background:rgba(0,0,0,.45); color:#fff; font-size:14px; line-height:1;
+  }
+  .drawerBtns { display:flex; gap:8px; padding-top:10px; border-top:1px solid rgba(0,0,0,.08); }
+  .drawerBtns button {
+    flex:1; height:42px; border:none; border-radius:11px; font-size:14px; cursor:pointer;
+    background:#2f5fd0; color:#fff;
+  }
+  .drawerBtns button.secondary { background:#e9e2d2; color:#444; }
+
+  /* ===== Toast ===== */
+  #toast {
+    position:absolute; z-index:30; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 26px);
+    transform:translate(-50%, 20px); opacity:0; pointer-events:none;
+    background:rgba(35,32,28,.92); color:#fff; border-radius:13px; padding:11px 14px;
+    display:flex; align-items:center; gap:14px; font-size:14px;
+    transition:opacity .25s, transform .25s; box-shadow:0 6px 22px rgba(0,0,0,.3);
+  }
+  #toast.show { opacity:1; transform:translate(-50%,0); pointer-events:auto; }
+  #toast button {
+    border:none; background:transparent; color:#7db3ff; font-size:14px; font-weight:600;
+    cursor:pointer; padding:2px 4px;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bgCanvas" class="layer"></canvas>
+  <canvas id="inkCanvas" class="layer"></canvas>
+  <canvas id="liveCanvas" class="layer"></canvas>
+</div>
+
+<div id="toolbar">
+  <div class="group" id="penGroup">
+    <button class="tool penBtn" data-pen="fountain"><span class="ic">🖋</span><span class="lb">钢笔</span></button>
+    <button class="tool penBtn" data-pen="ball"><span class="ic">🖊</span><span class="lb">圆珠笔</span></button>
+    <button class="tool penBtn" data-pen="pencil"><span class="ic">✏️</span><span class="lb">铅笔</span></button>
+    <button class="tool penBtn" data-pen="highlighter"><span class="ic">🖍</span><span class="lb">荧光笔</span></button>
+    <button class="tool warn" id="eraserBtn"><span class="ic">🧽</span><span class="lb">橡皮</span></button>
+    <button class="tool" id="eraserModeBtn" style="display:none"><span class="ic">◐</span><span class="lb" id="eraserModeLb">局部擦</span></button>
+  </div>
+  <div class="sep"></div>
+  <div class="group" id="colorGroup"></div>
+  <div class="sep"></div>
+  <div class="group" id="sizeWrap">
+    <div id="sizeDot"></div>
+    <input type="range" id="sizeSlider" min="1" max="30" step="0.5" value="3">
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button class="tool" id="undoBtn"><span class="ic">↩</span><span class="lb">撤销</span></button>
+    <button class="tool" id="redoBtn"><span class="ic">↪</span><span class="lb">重做</span></button>
+    <button class="tool" id="clearBtn"><span class="ic">🗑</span><span class="lb">清空</span></button>
+    <button class="tool" id="bgBtn"><span class="ic">▦</span><span class="lb" id="bgLb">横线</span></button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button class="tool" id="prevBtn"><span class="ic">‹</span><span class="lb">上页</span></button>
+    <div id="pageInfo">1 / 1</div>
+    <button class="tool" id="nextBtn"><span class="ic">›</span><span class="lb">下页</span></button>
+    <button class="tool" id="newPageBtn"><span class="ic">＋</span><span class="lb">新页</span></button>
+    <button class="tool" id="pagesBtn"><span class="ic">☰</span><span class="lb">页列表</span></button>
+  </div>
+</div>
+
+<div id="drawerMask"></div>
+<aside id="drawer">
+  <h2>全部页面</h2>
+  <div id="thumbGrid"></div>
+  <div class="drawerBtns">
+    <button id="drawerNewBtn">＋ 新建页</button>
+    <button id="exportBtn" class="secondary">导出本页 PNG</button>
+    <button id="drawerCloseBtn" class="secondary">关闭</button>
+  </div>
+</aside>
+
+<div id="toast"><span id="toastText">已清空本页</span><button id="toastUndoBtn">撤销</button></div>
+
+<script>
+'use strict';
+/* ============================================================
+   手写本 PWA —— 背单词默写
+   数据模型：每页 items 数组（矢量）
+     笔画 {t:'s', pen, color, size, pts:[[x,y,p],...]}  x,y 为 0~1 归一化坐标
+     局部擦 {t:'e', size, pts:[[x,y],...]}              size 为相对画布高度的比例
+   重绘时按 items 顺序应用，局部擦用 destination-out，故与矢量重绘兼容。
+   ============================================================ */
+
+const $ = id => document.getElementById(id);
+const bgCanvas = $('bgCanvas'), inkCanvas = $('inkCanvas'), liveCanvas = $('liveCanvas');
+const bgCtx = bgCanvas.getContext('2d');
+const inkCtx = inkCanvas.getContext('2d');
+const liveCtx = liveCanvas.getContext('2d');
+
+let viewW = 0, viewH = 0, dpr = 1;
+
+/* ---------- 状态 ---------- */
+const PENS = ['fountain', 'ball', 'pencil', 'highlighter'];
+const penSettings = {
+  fountain:    { color: '#1b2a4a', size: 3.5 },
+  ball:        { color: '#222222', size: 2.5 },
+  pencil:      { color: '#555555', size: 3 },
+  highlighter: { color: '#ffd60a', size: 16 }
+};
+let tool = 'fountain';            // 当前工具：笔名 或 'eraser'
+let eraserMode = 'local';         // 'local' 局部擦 | 'whole' 整笔擦
+let eraserSize = 26;
+const COMMON_COLORS = ['#222222', '#1b2a4a', '#c0392b', '#2471a3', '#1e8449', '#b7950b', '#7d3c98', '#e67e22'];
+
+let pages = [];                   // [{id, order, bg, items, updated}]
+let curIdx = 0;
+const curPage = () => pages[curIdx];
+
+/* 撤销/重做：快照 {pageId, items}，上限 100 步（要求 ≥30） */
+const undoStack = [], redoStack = [];
+const MAX_UNDO = 100;
+const clone = o => JSON.parse(JSON.stringify(o));
+function pushUndoSnapshot(pageId, items) {
+  undoStack.push({ pageId, items: clone(items) });
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack.length = 0;
+  refreshUndoBtns();
+}
+function applySnapshot(fromStack, toStack) {
+  if (!fromStack.length) return;
+  const snap = fromStack.pop();
+  const idx = pages.findIndex(p => p.id === snap.pageId);
+  if (idx < 0) { refreshUndoBtns(); return; }
+  toStack.push({ pageId: snap.pageId, items: clone(pages[idx].items) });
+  pages[idx].items = snap.items;
+  curIdx = idx;
+  redrawAll(); updatePageInfo(); scheduleSave(pages[idx]); saveMeta();
+  refreshUndoBtns();
+}
+function refreshUndoBtns() {
+  $('undoBtn').disabled = !undoStack.length;
+  $('redoBtn').disabled = !redoStack.length;
+}
+
+/* ---------- IndexedDB ---------- */
+const DB_NAME = 'handwriting-notebook', DB_VER = 1;
+let db = null;
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VER);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('pages')) d.createObjectStore('pages', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
+    };
+    req.onsuccess = () => { db = req.result; resolve(); };
+    req.onerror = () => reject(req.error);
+  });
+}
+function idb(store, mode, fn) {
+  return new Promise((resolve, reject) => {
+    if (!db) { resolve(null); return; }
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
+    if (req) { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); }
+    tx.oncomplete = () => { if (!req) resolve(null); };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const saveTimers = new Map();
+function scheduleSave(page) {
+  if (!page) return;
+  clearTimeout(saveTimers.get(page.id));
+  saveTimers.set(page.id, setTimeout(() => savePageNow(page), 500)); // 防抖 500ms
+}
+function savePageNow(page) {
+  page.updated = Date.now();
+  return idb('pages', 'readwrite', s => s.put(clone(page))).catch(() => {});
+}
+function flushSaves() { pages.forEach(p => { clearTimeout(saveTimers.get(p.id)); savePageNow(p); }); }
+function saveMeta() {
+  const meta = { key: 'state', curPageId: curPage() ? curPage().id : null,
+                 penSettings, eraserMode, eraserSize, tool };
+  idb('meta', 'readwrite', s => s.put(meta)).catch(() => {});
+}
+
+/* ---------- 画布尺寸 / 高 DPR ---------- */
+function resize() {
+  viewW = window.innerWidth; viewH = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  [bgCanvas, inkCanvas, liveCanvas].forEach(c => {
+    c.width = Math.round(viewW * dpr);
+    c.height = Math.round(viewH * dpr);
+  });
+  redrawAll();
+}
+let resizeTimer = null;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 60); });
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+/* ---------- 背景（矢量绘制，不占存储） ---------- */
+const BG_NAMES = { blank: '空白', lines: '横线', grid: '方格' };
+function drawBackground(ctx, W, H, bg) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#fffdf6';
+  ctx.fillRect(0, 0, W, H);
+  const scale = H / 800; // 以 800px 高为基准缩放格距
+  if (bg === 'lines') {
+    const gap = 52 * scale;
+    ctx.strokeStyle = 'rgba(90,140,200,.35)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let y = gap * 1.6; y < H; y += gap) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,90,90,.45)';
+    ctx.beginPath(); ctx.moveTo(64 * scale, 0); ctx.lineTo(64 * scale, H); ctx.stroke();
+  } else if (bg === 'grid') {
+    const gap = 34 * scale;
+    ctx.strokeStyle = 'rgba(90,140,200,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = gap; x < W; x += gap) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = gap; y < H; y += gap) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ---------- 笔画渲染（中点二次贝塞尔平滑） ---------- */
+function strokeWidthAt(item, p, i, n, H) {
+  const base = item.size * H;
+  if (item.pen === 'fountain') {
+    let w = base * (0.35 + 1.35 * Math.pow(Math.max(p, 0.02), 1.5));
+    // 收笔/起笔出锋近似：两端渐细
+    const taper = Math.min(1, (i + 1) / 3, (n - i) / 3 + 0.25);
+    return Math.max(0.6, w * (0.45 + 0.55 * taper));
+  }
+  if (item.pen === 'pencil') return base * (0.7 + 0.6 * p);
+  return base; // 圆珠笔/荧光笔等宽
+}
+function drawStroke(ctx, item, W, H) {
+  const pts = item.pts;
+  if (!pts.length) return;
+  const px = pts.map(q => [q[0] * W, q[1] * H, q[2] == null ? 0.5 : q[2]]);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = item.color; ctx.fillStyle = item.color;
+  if (item.pen === 'highlighter') { ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.38; }
+  else if (item.pen === 'pencil') { ctx.globalAlpha = 0.55; }
+  else ctx.globalAlpha = 1;
+
+  if (px.length === 1) {
+    const r = Math.max(0.8, strokeWidthAt(item, px[0][2], 0, 1, H) / 2);
+    if (item.pen === 'pencil') ctx.globalAlpha = 0.3 + 0.6 * px[0][2];
+    ctx.beginPath(); ctx.arc(px[0][0], px[0][1], r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore(); return;
+  }
+  const variable = (item.pen === 'fountain' || item.pen === 'pencil');
+  if (!variable) {
+    // 等宽笔：整条路径一次绘制，避免接头叠色
+    ctx.lineWidth = item.size * H;
+    ctx.beginPath();
+    ctx.moveTo(px[0][0], px[0][1]);
+    for (let i = 1; i < px.length - 1; i++) {
+      const mx = (px[i][0] + px[i + 1][0]) / 2, my = (px[i][1] + px[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(px[i][0], px[i][1], mx, my);
+    }
+    ctx.lineTo(px[px.length - 1][0], px[px.length - 1][1]);
+    ctx.stroke();
+  } else {
+    // 变宽笔：逐段绘制，段宽随压感
+    for (let i = 0; i < px.length - 1; i++) {
+      const pAvg = (px[i][2] + px[i + 1][2]) / 2;
+      ctx.lineWidth = strokeWidthAt(item, pAvg, i, px.length - 1, H);
+      if (item.pen === 'pencil') ctx.globalAlpha = 0.25 + 0.65 * pAvg;
+      const x0 = i === 0 ? px[0][0] : (px[i - 1][0] + px[i][0]) / 2;
+      const y0 = i === 0 ? px[0][1] : (px[i - 1][1] + px[i][1]) / 2;
+      const x1 = (px[i][0] + px[i + 1][0]) / 2, y1 = (px[i][1] + px[i + 1][1]) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(px[i][0], px[i][1], x1, y1);
+      ctx.stroke();
+    }
+    // 末点补齐
+    const last = px[px.length - 1], prev = px[px.length - 2];
+    ctx.lineWidth = strokeWidthAt(item, last[2], px.length - 1, px.length - 1, H);
+    if (item.pen === 'pencil') ctx.globalAlpha = 0.25 + 0.65 * last[2];
+    ctx.beginPath();
+    ctx.moveTo((prev[0] + last[0]) / 2, (prev[1] + last[1]) / 2);
+    ctx.lineTo(last[0], last[1]);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawErase(ctx, item, W, H) {
+  const pts = item.pts;
+  if (!pts.length) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#000'; ctx.fillStyle = '#000';
+  ctx.lineWidth = item.size * H;
+  if (pts.length === 1) {
+    ctx.beginPath(); ctx.arc(pts[0][0] * W, pts[0][1] * H, item.size * H / 2, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i][0] + pts[i + 1][0]) / 2 * W, my = (pts[i][1] + pts[i + 1][1]) / 2 * H;
+      ctx.quadraticCurveTo(pts[i][0] * W, pts[i][1] * H, mx, my);
+    }
+    ctx.lineTo(pts[pts.length - 1][0] * W, pts[pts.length - 1][1] * H);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function renderItems(ctx, items, W, H) {
+  for (const item of items) {
+    if (item.t === 's') drawStroke(ctx, item, W, H);
+    else if (item.t === 'e') drawErase(ctx, item, W, H);
+  }
+}
+function redrawAll() {
+  if (!viewW) return;
+  const page = curPage(); if (!page) return;
+  bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawBackground(bgCtx, viewW, viewH, page.bg);
+  inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  inkCtx.clearRect(0, 0, viewW, viewH);
+  renderItems(inkCtx, page.items, viewW, viewH);
+  liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  liveCtx.clearRect(0, 0, viewW, viewH);
+  $('bgLb').textContent = BG_NAMES[page.bg];
+}
+
+/* ---------- 书写与防误触 ---------- */
+let active = null;   // {pointerId, type:'pen'|'touch'|'mouse', kind:'stroke'|'eraseLocal'|'eraseWhole', item, snapshot, changed}
+const downPointers = new Map();
+
+function eventPoint(e) {
+  let p = e.pressure;
+  if (!p || p <= 0) p = 0.5;
+  return [e.clientX / viewW, e.clientY / viewH, Math.min(1, p)];
+}
+function isPalm(e) {
+  // 大面积接触（手掌）启发式：接触面宽高异常大
+  return e.pointerType === 'touch' && ((e.width || 0) > 55 || (e.height || 0) > 55);
+}
+function startStroke(e) {
+  const page = curPage(); if (!page) return;
+  const snapshot = clone(page.items);
+  if (tool === 'eraser') {
+    active = { pointerId: e.pointerId, type: e.pointerType, snapshot, changed: false,
+               kind: eraserMode === 'local' ? 'eraseLocal' : 'eraseWhole',
+               item: { t: 'e', size: eraserSize / viewH, pts: [eventPoint(e).slice(0, 2)] } };
+    if (active.kind === 'eraseLocal') {
+      page.items.push(active.item); active.changed = true;
+      drawErase(inkCtx, active.item, viewW, viewH);
+    } else {
+      eraseWholeAt(e.clientX, e.clientY);
+    }
+    drawEraserCursor(e.clientX, e.clientY);
+  } else {
+    const s = penSettings[tool];
+    active = { pointerId: e.pointerId, type: e.pointerType, snapshot, changed: true,
+               kind: 'stroke',
+               item: { t: 's', pen: tool, color: s.color, size: s.size / viewH, pts: [eventPoint(e)] } };
+    renderLive();
+  }
+}
+function renderLive() {
+  liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  liveCtx.clearRect(0, 0, viewW, viewH);
+  if (active && active.kind === 'stroke') drawStroke(liveCtx, active.item, viewW, viewH);
+}
+function drawEraserCursor(x, y) {
+  liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  liveCtx.clearRect(0, 0, viewW, viewH);
+  liveCtx.save();
+  liveCtx.strokeStyle = eraserMode === 'local' ? 'rgba(208,69,47,.85)' : 'rgba(47,95,208,.85)';
+  liveCtx.lineWidth = 1.6;
+  liveCtx.beginPath(); liveCtx.arc(x, y, eraserSize / 2, 0, Math.PI * 2); liveCtx.stroke();
+  if (eraserMode === 'whole') {
+    liveCtx.beginPath();
+    liveCtx.moveTo(x - 5, y); liveCtx.lineTo(x + 5, y);
+    liveCtx.moveTo(x, y - 5); liveCtx.lineTo(x, y + 5);
+    liveCtx.stroke();
+  }
+  liveCtx.restore();
+}
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((px - x1) * dx + (py - y1) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const cx = x1 + t * dx, cy = y1 + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+function eraseWholeAt(x, y) {
+  const page = curPage(); if (!page) return;
+  const radius = eraserSize / 2;
+  let removed = false;
+  page.items = page.items.filter(item => {
+    if (item.t !== 's') return true;
+    const pts = item.pts;
+    const threshold = radius + item.size * viewH / 2;
+    for (let i = 0; i < pts.length; i++) {
+      const ax = pts[i][0] * viewW, ay = pts[i][1] * viewH;
+      if (Math.hypot(x - ax, y - ay) <= threshold) { removed = true; return false; }
+      if (i > 0) {
+        const bx = pts[i - 1][0] * viewW, by = pts[i - 1][1] * viewH;
+        if (distToSegment(x, y, bx, by, ax, ay) <= threshold) { removed = true; return false; }
+      }
+    }
+    return true;
+  });
+  if (removed) {
+    active.changed = true;
+    inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    inkCtx.clearRect(0, 0, viewW, viewH);
+    renderItems(inkCtx, page.items, viewW, viewH);
+  }
+}
+function finishStroke(commit) {
+  if (!active) return;
+  const page = curPage();
+  const a = active; active = null;
+  liveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  liveCtx.clearRect(0, 0, viewW, viewH);
+  if (!page) return;
+  if (!commit) {
+    // 取消（如手掌笔画被笔打断）：恢复快照
+    page.items = a.snapshot;
+    redrawAll();
+    return;
+  }
+  if (a.kind === 'stroke') page.items.push(a.item);
+  if (a.changed) {
+    pushUndoSnapshot(page.id, a.snapshot);
+    scheduleSave(page);
+  }
+  redrawAll();
+}
+
+liveCanvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  wakeToolbar();
+  downPointers.set(e.pointerId, e.pointerType);
+  try { liveCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (e.pointerType === 'pen') {
+    // 笔出现：若正有 touch 笔画（多半是手掌），取消它
+    if (active && active.type === 'touch') finishStroke(false);
+    if (!active) startStroke(e);
+  } else if (e.pointerType === 'touch') {
+    if (active) return;                    // 已有笔画（笔或手指）进行中，忽略其他 touch
+    if (isPalm(e)) return;                 // 大面积接触判定为手掌
+    startStroke(e);
+  } else { // mouse
+    if (!active) startStroke(e);
+  }
+});
+liveCanvas.addEventListener('pointermove', e => {
+  if (!active || e.pointerId !== active.pointerId) return;
+  e.preventDefault();
+  const events = (e.getCoalescedEvents && e.getCoalescedEvents().length)
+    ? e.getCoalescedEvents() : [e];
+  if (active.kind === 'stroke') {
+    for (const ev of events) {
+      const pt = eventPoint(ev);
+      const last = active.item.pts[active.item.pts.length - 1];
+      if (Math.hypot((pt[0] - last[0]) * viewW, (pt[1] - last[1]) * viewH) < 1.2) continue;
+      active.item.pts.push(pt);
+    }
+    renderLive();
+  } else if (active.kind === 'eraseLocal') {
+    const prevLen = active.item.pts.length;
+    for (const ev of events) {
+      const pt = eventPoint(ev).slice(0, 2);
+      const last = active.item.pts[active.item.pts.length - 1];
+      if (Math.hypot((pt[0] - last[0]) * viewW, (pt[1] - last[1]) * viewH) < 2) continue;
+      active.item.pts.push(pt);
+    }
+    if (active.item.pts.length > prevLen) {
+      // 只增量擦新段：用最后两点构造临时擦除段
+      const pts = active.item.pts;
+      drawErase(inkCtx, { t: 'e', size: active.item.size, pts: pts.slice(Math.max(0, prevLen - 1)) }, viewW, viewH);
+    }
+    drawEraserCursor(e.clientX, e.clientY);
+  } else if (active.kind === 'eraseWhole') {
+    for (const ev of events) eraseWholeAt(ev.clientX, ev.clientY);
+    drawEraserCursor(e.clientX, e.clientY);
+  }
+});
+function pointerEnd(e) {
+  downPointers.delete(e.pointerId);
+  if (active && e.pointerId === active.pointerId) finishStroke(true);
+}
+liveCanvas.addEventListener('pointerup', pointerEnd);
+liveCanvas.addEventListener('pointercancel', e => {
+  downPointers.delete(e.pointerId);
+  if (active && e.pointerId === active.pointerId) finishStroke(false);
+});
+liveCanvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => {
+  if (!e.target.closest || !e.target.closest('#thumbGrid')) e.preventDefault();
+}, { passive: false });
+
+/* ---------- 工具条 ---------- */
+let fadeTimer = null;
+function wakeToolbar() {
+  $('toolbar').classList.remove('faded');
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => $('toolbar').classList.add('faded'), 6000);
+}
+$('toolbar').addEventListener('pointerdown', wakeToolbar);
+
+function buildColors() {
+  const g = $('colorGroup');
+  g.innerHTML = '';
+  COMMON_COLORS.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'swatch'; b.style.background = c; b.dataset.color = c;
+    b.title = c;
+    b.addEventListener('click', () => setColor(c));
+    g.appendChild(b);
+  });
+  const wrap = document.createElement('div');
+  wrap.id = 'colorInputWrap'; wrap.title = '自定义颜色';
+  const input = document.createElement('input');
+  input.type = 'color'; input.id = 'colorInput'; input.value = '#1b2a4a';
+  input.addEventListener('input', () => setColor(input.value));
+  wrap.appendChild(input);
+  g.appendChild(wrap);
+}
+function currentSize() { return tool === 'eraser' ? eraserSize : penSettings[tool].size; }
+function refreshToolUI() {
+  document.querySelectorAll('.penBtn').forEach(b =>
+    b.classList.toggle('active', tool === b.dataset.pen));
+  $('eraserBtn').classList.toggle('active', tool === 'eraser');
+  $('eraserModeBtn').style.display = tool === 'eraser' ? '' : 'none';
+  $('eraserModeLb').textContent = eraserMode === 'local' ? '局部擦' : '整笔擦';
+  const slider = $('sizeSlider');
+  slider.max = tool === 'eraser' ? 80 : 30;
+  slider.value = currentSize();
+  updateSizeDot();
+  const color = tool === 'eraser' ? null : penSettings[tool].color;
+  document.querySelectorAll('.swatch').forEach(s =>
+    s.classList.toggle('active', !!color && s.dataset.color.toLowerCase() === color.toLowerCase()));
+  const ci = $('colorInput');
+  if (ci && color) ci.value = color;
+}
+function updateSizeDot() {
+  const d = Math.max(3, Math.min(26, currentSize()));
+  const dot = $('sizeDot');
+  dot.style.width = d + 'px'; dot.style.height = d + 'px';
+  dot.style.background = tool === 'eraser' ? '#d0452f' : penSettings[tool].color;
+}
+function setColor(c) {
+  if (tool === 'eraser') tool = 'fountain';
+  penSettings[tool].color = c;
+  refreshToolUI(); saveMeta(); wakeToolbar();
+}
+document.querySelectorAll('.penBtn').forEach(b =>
+  b.addEventListener('click', () => { tool = b.dataset.pen; refreshToolUI(); saveMeta(); wakeToolbar(); }));
+$('eraserBtn').addEventListener('click', () => { tool = 'eraser'; refreshToolUI(); saveMeta(); wakeToolbar(); });
+$('eraserModeBtn').addEventListener('click', () => {
+  eraserMode = eraserMode === 'local' ? 'whole' : 'local';
+  refreshToolUI(); saveMeta(); wakeToolbar();
+});
+$('sizeSlider').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  if (tool === 'eraser') eraserSize = v; else penSettings[tool].size = v;
+  updateSizeDot(); saveMeta();
+});
+
+/* ---------- 清空 + 5 秒可撤销 toast ---------- */
+let toastTimer = null;
+function showToast(text, withUndo) {
+  $('toastText').textContent = text;
+  $('toastUndoBtn').style.display = withUndo === false ? 'none' : '';
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 5000);
+}
+$('toastUndoBtn').addEventListener('click', () => {
+  $('toast').classList.remove('show');
+  applySnapshot(undoStack, redoStack);
+});
+$('clearBtn').addEventListener('click', () => {
+  const page = curPage(); if (!page || !page.items.length) return;
+  pushUndoSnapshot(page.id, page.items);
+  page.items = [];
+  redrawAll(); scheduleSave(page);
+  showToast('已清空本页');
+  wakeToolbar();
+});
+$('undoBtn').addEventListener('click', () => { applySnapshot(undoStack, redoStack); wakeToolbar(); });
+$('redoBtn').addEventListener('click', () => { applySnapshot(redoStack, undoStack); wakeToolbar(); });
+$('bgBtn').addEventListener('click', () => {
+  const page = curPage(); if (!page) return;
+  const order = ['lines', 'grid', 'blank'];
+  page.bg = order[(order.indexOf(page.bg) + 1) % order.length];
+  redrawAll(); scheduleSave(page); wakeToolbar();
+});
+
+/* ---------- 多页 ---------- */
+function newPageData() {
+  return { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+           order: pages.length, bg: curPage() ? curPage().bg : 'lines', items: [], updated: Date.now() };
+}
+function updatePageInfo() {
+  $('pageInfo').textContent = (curIdx + 1) + ' / ' + pages.length;
+  $('prevBtn').disabled = curIdx <= 0;
+  $('nextBtn').disabled = curIdx >= pages.length - 1;
+}
+function gotoPage(idx) {
+  if (idx < 0 || idx >= pages.length) return;
+  flushSaves();
+  curIdx = idx;
+  redrawAll(); updatePageInfo(); saveMeta(); wakeToolbar();
+}
+function addPage() {
+  flushSaves();
+  const p = newPageData();
+  pages.splice(curIdx + 1, 0, p);
+  pages.forEach((pg, i) => pg.order = i);
+  curIdx = curIdx + 1;
+  savePageNow(p); pages.forEach(pg => scheduleSave(pg));
+  redrawAll(); updatePageInfo(); saveMeta(); wakeToolbar();
+}
+function deletePage(idx) {
+  if (pages.length <= 1) {
+    // 只剩一页时改为清空该页
+    const page = pages[0];
+    if (page.items.length) { pushUndoSnapshot(page.id, page.items); page.items = []; scheduleSave(page); }
+    curIdx = 0; redrawAll(); updatePageInfo();
+    return;
+  }
+  const [removed] = pages.splice(idx, 1);
+  idb('pages', 'readwrite', s => s.delete(removed.id)).catch(() => {});
+  pages.forEach((pg, i) => { pg.order = i; scheduleSave(pg); });
+  if (curIdx >= pages.length) curIdx = pages.length - 1;
+  redrawAll(); updatePageInfo(); saveMeta();
+}
+$('prevBtn').addEventListener('click', () => gotoPage(curIdx - 1));
+$('nextBtn').addEventListener('click', () => gotoPage(curIdx + 1));
+$('newPageBtn').addEventListener('click', addPage);
+
+/* ---------- 页列表抽屉 + 缩略图 ---------- */
+function renderThumbs() {
+  const grid = $('thumbGrid');
+  grid.innerHTML = '';
+  pages.forEach((page, idx) => {
+    const div = document.createElement('div');
+    div.className = 'thumb' + (idx === curIdx ? ' current' : '');
+    const c = document.createElement('canvas');
+    const tw = 300, th = Math.round(300 * (viewH / Math.max(viewW, 1)));
+    c.width = tw; c.height = Math.min(400, Math.max(160, th));
+    const ctx = c.getContext('2d');
+    drawBackground(ctx, c.width, c.height, page.bg);
+    // 缩略图需先铺墨再应用擦除，故用离屏层合成
+    const off = document.createElement('canvas');
+    off.width = c.width; off.height = c.height;
+    renderItems(off.getContext('2d'), page.items, c.width, c.height);
+    ctx.drawImage(off, 0, 0);
+    div.appendChild(c);
+    const label = document.createElement('div');
+    label.className = 'tlabel'; label.textContent = '第 ' + (idx + 1) + ' 页';
+    div.appendChild(label);
+    const del = document.createElement('button');
+    del.className = 'tdel'; del.textContent = '×'; del.title = '删除此页';
+    del.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (confirm('删除第 ' + (idx + 1) + ' 页？此操作不可撤销。')) {
+        deletePage(idx); renderThumbs();
+      }
+    });
+    div.appendChild(del);
+    div.addEventListener('click', () => { gotoPage(idx); closeDrawer(); });
+    grid.appendChild(div);
+  });
+}
+function openDrawer() {
+  renderThumbs();
+  $('drawer').classList.add('open');
+  $('drawerMask').style.display = 'block';
+}
+function closeDrawer() {
+  $('drawer').classList.remove('open');
+  $('drawerMask').style.display = 'none';
+}
+$('pagesBtn').addEventListener('click', openDrawer);
+$('drawerCloseBtn').addEventListener('click', closeDrawer);
+$('drawerMask').addEventListener('click', closeDrawer);
+$('drawerNewBtn').addEventListener('click', () => { addPage(); renderThumbs(); });
+
+/* ---------- 导出本页 PNG ---------- */
+$('exportBtn').addEventListener('click', () => {
+  const page = curPage(); if (!page) return;
+  const W = 2048, H = Math.round(2048 * viewH / Math.max(viewW, 1));
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d');
+  drawBackground(ctx, W, H, page.bg);
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  renderItems(off.getContext('2d'), page.items, W, H);
+  ctx.drawImage(off, 0, 0);
+  const a = document.createElement('a');
+  a.download = '手写本-第' + (curIdx + 1) + '页.png';
+  a.href = out.toDataURL('image/png');
+  a.click();
+  showToast('已导出本页 PNG', false);
+});
+
+/* ---------- 保存兜底 ---------- */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { flushSaves(); saveMeta(); }
+});
+window.addEventListener('pagehide', () => { flushSaves(); saveMeta(); });
+
+/* ---------- 初始化 ---------- */
+async function init() {
+  buildColors();
+  resize();
+  try {
+    await openDB();
+    const all = await idb('pages', 'readonly', s => s.getAll());
+    if (all && all.length) {
+      pages = all.sort((a, b) => (a.order || 0) - (b.order || 0));
+    }
+    const meta = await idb('meta', 'readonly', s => s.get('state'));
+    if (meta) {
+      if (meta.penSettings) PENS.forEach(p => { if (meta.penSettings[p]) penSettings[p] = meta.penSettings[p]; });
+      if (meta.eraserMode) eraserMode = meta.eraserMode;
+      if (meta.eraserSize) eraserSize = meta.eraserSize;
+      if (meta.tool) tool = meta.tool;
+      if (meta.curPageId) {
+        const i = pages.findIndex(p => p.id === meta.curPageId);
+        if (i >= 0) curIdx = i;
+      }
+    }
+  } catch (e) { /* IndexedDB 不可用时退化为内存模式 */ }
+  if (!pages.length) {
+    pages = [{ id: 'p' + Date.now().toString(36), order: 0, bg: 'lines', items: [], updated: Date.now() }];
+    curIdx = 0;
+    savePageNow(pages[0]);
+  }
+  if (curIdx >= pages.length) curIdx = pages.length - 1;
+  refreshToolUI(); refreshUndoBtns(); updatePageInfo(); redrawAll(); wakeToolbar();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+init();
+</script>
+</body>
+</html>
